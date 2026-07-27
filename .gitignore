@@ -1,0 +1,53 @@
+# Build outputs
+bin/
+obj/
+Debug/
+Release/
+x64/
+x86/
+*.exe
+*.ilk
+*.lib
+*.obj
+*.pdb
+*.tlog
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.VC.db
+*.VC.VC.opendb
+
+# CMake / generated files
+build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+
+# Editor and system files
+.vscode/
+.idea/
+*.swp
+*.tmp
+Thumbs.db
+Desktop.ini
+
+# Historical local snapshots kept out of the GitHub repo
+001/
+002/
+2版/
+3版/
+4版/
+5版/
+6版/
+函数/
+函数和结构体整合/
+分开1版/
+实现基本功能/
+结构体/
+.gitmodules
+first.cpp
+游戏规则1.md
+结构体定义
