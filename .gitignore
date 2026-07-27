@@ -6,6 +6,8 @@ Release/
 x64/
 x86/
 *.exe
+!dist/
+!dist/siege-battle.exe
 *.ilk
 *.lib
 *.obj
@@ -33,6 +35,7 @@ compile_commands.json
 *.tmp
 Thumbs.db
 Desktop.ini
+*.mp4
 
 # Historical local snapshots kept out of the GitHub repo
 001/

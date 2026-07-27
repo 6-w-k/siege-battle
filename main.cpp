@@ -18,6 +18,7 @@
 #define SPEED_UP_VALUE 35
 #define NORMAL_SPEED 65
 #define MAX_PATH_LEN (30 * 30)
+#define MAX_BONUSES 10
 
 // 颜色定义。EasyX 的 graphics.h 在部分环境会预定义这些颜色名，先解除再统一使用 RGB 值。
 #ifdef RED
@@ -94,7 +95,7 @@ typedef struct Game {
     int remainingTime;            // 剩余游戏时间（秒）
     DWORD gameStartTime;          // 游戏开始的时间戳
     int frameCount;               // 游戏帧数计数器（用于定时生成奖励等）
-    Bonus bonuses[10];            // 奖励方块数组（最多同时存在10个）
+    Bonus bonuses[MAX_BONUSES];   // 奖励方块数组（最多同时存在10个）
     int bonusCount;               // 当前奖励方块数量
 } Game;
 
@@ -208,9 +209,11 @@ void FloodFill(Map* map, int x, int y, int target_color, int new_color,
     };
 
     Point stack[MAP_SIZE * MAP_SIZE];
+    bool visited[MAP_SIZE][MAP_SIZE] = { false };
     int top = 0;
 
     stack[top++] = { x, y };
+    visited[x][y] = true;
 
     while (top > 0) {
         Point p = stack[--top];
@@ -249,7 +252,8 @@ void FloodFill(Map* map, int x, int y, int target_color, int new_color,
             int nx = cx + dx[i];
             int ny = cy + dy[i];
 
-            if (IsValidPosition(nx, ny) && map->cells[nx][ny] == target_color) {
+            if (IsValidPosition(nx, ny) && !visited[nx][ny] && map->cells[nx][ny] == target_color) {
+                visited[nx][ny] = true;
                 stack[top++] = { nx, ny };
             }
         }
@@ -609,6 +613,12 @@ void MovePlayer(Player* player, Map* map, Player* opponent, void* game) {
             }
         }
         else if (player->isDrawing) {
+            if (player->path_len >= MAX_PATH_LEN) {
+                printf("玩家%s路径过长！\n", player->player_id == 1 ? "A" : "B");
+                EndGame(game_ptr, player->player_id == 1 ? 2 : 1);
+                return;
+            }
+
             // 检查是否撞到自己的路径（起点除外）
             bool hitOwnPath = false;
             for (int i = 0; i < player->path_len; i++) {
@@ -646,10 +656,15 @@ void CheckCollision(Player* player, Map* map, Player* opponent,
         return;
     }
 
-    int player_territory = player->player_id;
     int player_path = player->player_id + 2;
     int opponent_path = (player->player_id == 1) ? 4 : 3;
     int cell = GetMapCell(map, new_x, new_y);
+
+    if (opponent && new_x == opponent->x && new_y == opponent->y) {
+        printf("玩家%s撞到对方玩家！\n", player->player_id == 1 ? "A" : "B");
+        EndGame(game_ptr, player->player_id == 1 ? 2 : 1);
+        return;
+    }
 
     if (cell == 5) {
         printf("玩家%s撞到障碍物！\n", player->player_id == 1 ? "A" : "B");
@@ -698,7 +713,7 @@ void InitGame(Game* game) {
 
     InitTerritories(&game->map, &game->playerA, &game->playerB);
 
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < MAX_BONUSES; i++) {
         game->bonuses[i].active = false;
     }
 
@@ -714,14 +729,28 @@ void UpdateGame(Game* game) {
 
     ProcessInput(&game->playerA, &game->playerB);
     UpdateTimer(game);
+    if (game->gameOver) return;
 
     UpdatePlayer(&game->playerA, &game->map, &game->playerB, game);
+    if (game->gameOver) return;
+
     UpdatePlayer(&game->playerB, &game->map, &game->playerA, game);
+    if (game->gameOver) return;
 
     CheckBonusCollision(game);
+    if (game->gameOver) return;
 
     if (game->frameCount % 150 == 0) {
-        GenerateBonus(game);
+        int activeBonusCount = 0;
+        for (int i = 0; i < MAX_BONUSES; i++) {
+            if (game->bonuses[i].active) {
+                activeBonusCount++;
+            }
+        }
+
+        if (activeBonusCount < 3) {
+            GenerateBonus(game);
+        }
     }
     UpdateBonuses(game);
     game->frameCount++;
@@ -754,7 +783,7 @@ void ResetGame(Game* game) {
     ClearPlayer(&game->playerB);
 
     game->bonusCount = 0;
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < MAX_BONUSES; i++) {
         game->bonuses[i].active = false;
     }
 
@@ -853,9 +882,20 @@ void ProcessInput(Player* playerA, Player* playerB) {
 }
 
 void GenerateBonus(Game* game) {
+    int activeBonusCount = 0;
+    for (int i = 0; i < MAX_BONUSES; i++) {
+        if (game->bonuses[i].active) {
+            activeBonusCount++;
+        }
+    }
+
+    if (activeBonusCount >= 3) {
+        return;
+    }
+
     // 找到空闲的奖励槽位
     int slot = -1;
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < MAX_BONUSES; i++) {
         if (!game->bonuses[i].active) {
             slot = i;
             break;
@@ -863,14 +903,7 @@ void GenerateBonus(Game* game) {
     }
 
     if (slot == -1) {
-        // 如果没有空闲槽位且bonusCount未满，增加新的槽位
-        if (game->bonusCount < 10) {
-            slot = game->bonusCount;
-            game->bonusCount++;
-        }
-        else {
-            return; // 没有空闲槽位
-        }
+        return; // 没有空闲槽位
     }
 
     // 尝试生成奖励
@@ -892,7 +925,7 @@ void GenerateBonus(Game* game) {
         if (cell == 0) { // 必须是空地
             // 检查是否已经有奖励在这个位置
             bool positionOccupied = false;
-            for (int i = 0; i < game->bonusCount; i++) {
+            for (int i = 0; i < MAX_BONUSES; i++) {
                 if (game->bonuses[i].active &&
                     game->bonuses[i].x == x && game->bonuses[i].y == y) {
                     positionOccupied = true;
@@ -920,6 +953,9 @@ void GenerateBonus(Game* game) {
             game->bonuses[slot].active = true;
             game->bonuses[slot].spawnTime = GetTickCount();
             game->bonuses[slot].duration = 5000; // 5秒后消失
+            if (slot >= game->bonusCount) {
+                game->bonusCount = slot + 1;
+            }
 
             // 关键修改：将奖励方块写入地图数组
             SetMapCell(&game->map, x, y, game->bonuses[slot].type);
@@ -937,12 +973,13 @@ void GenerateBonus(Game* game) {
 void UpdateBonuses(Game* game) {
     DWORD currentTime = GetTickCount();
 
-    for (int i = 0; i < game->bonusCount; i++) {
+    for (int i = 0; i < MAX_BONUSES; i++) {
         if (game->bonuses[i].active) {
             // 检查奖励是否过期（5秒后消失）
             if (currentTime - game->bonuses[i].spawnTime >= game->bonuses[i].duration) {
-                
-                SetMapCell(&game->map, game->bonuses[i].x, game->bonuses[i].y, 0);
+                if (GetMapCell(&game->map, game->bonuses[i].x, game->bonuses[i].y) == game->bonuses[i].type) {
+                    SetMapCell(&game->map, game->bonuses[i].x, game->bonuses[i].y, 0);
+                }
                 game->bonuses[i].active = false;
                 printf("奖励方块[%d]已过期\n", i);
             }
@@ -951,12 +988,22 @@ void UpdateBonuses(Game* game) {
 }
 
 void CheckBonusCollision(Game* game) {
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < MAX_BONUSES; i++) {
         if (game->bonuses[i].active) {
             if ((game->playerA.x == game->bonuses[i].x && game->playerA.y == game->bonuses[i].y) ||
                 (game->playerB.x == game->bonuses[i].x && game->playerB.y == game->bonuses[i].y)) {
 
-                Player* p = (game->playerA.x == game->bonuses[i].x) ? &game->playerA : &game->playerB;
+                Player* p = NULL;
+                if (game->playerA.x == game->bonuses[i].x && game->playerA.y == game->bonuses[i].y) {
+                    p = &game->playerA;
+                }
+                else if (game->playerB.x == game->bonuses[i].x && game->playerB.y == game->bonuses[i].y) {
+                    p = &game->playerB;
+                }
+
+                if (!p) {
+                    continue;
+                }
 
                 int finalColor = p->isDrawing ? (p->player_id + 2) : p->player_id;
 
